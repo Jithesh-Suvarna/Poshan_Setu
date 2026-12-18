@@ -17,7 +17,10 @@ export class ApiError extends Error {
 }
 
 const API_BASE = (import.meta.env.VITE_API_BASE_URL || '').replace(/\/+$/, '');
-let staticFallbackActive = false;
+const isKnownStaticHost =
+  typeof window !== 'undefined' &&
+  (window.location.hostname.endsWith('.netlify.app') || window.location.hostname.endsWith('.github.io'));
+let staticFallbackActive = !API_BASE && isKnownStaticHost;
 
 function resolveApiUrl(path: string): string {
   if (/^https?:\/\//i.test(path)) return path;

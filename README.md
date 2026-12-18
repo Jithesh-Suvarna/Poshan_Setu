@@ -47,6 +47,12 @@ Prerequisites: **Python 3.11+** and **Node.js 20+**
 
 ---
 
+## Netlify Deployment
+
+Netlify publishes only the Vite frontend. It uses Bun 1.3.12 with the committed lockfile and skips dependency install scripts because the static build does not use the local Express server's `better-sqlite3` binding. Keep install scripts enabled for local full-stack setup as described above.
+
+The static deploy does not run the Express or FastAPI backend. Features that call `/api`, including login and dashboards, require a separate backend; use local full-stack mode to test them.
+
 ## Database Persistence, Backup & Restore
 
 - **Database Location:** `backend/data/anganwadi.db` (SQLite 3 with foreign keys enabled and 18 relational tables).

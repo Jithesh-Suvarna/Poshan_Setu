@@ -87,6 +87,54 @@ router.get('/children', (req: AuthedRequest, res) => {
   res.json({ children: enriched });
 });
 
+router.post('/parent/link-child', requireRole('parent'), (req: AuthedRequest, res) => {
+  const { child_code, parent_phone, relationship_type } = req.body ?? {};
+  const trimmedCode = child_code ? String(child_code).trim() : '';
+  const normalizedPhone = parent_phone ? String(parent_phone).replace(/\D/g, '').slice(-10) : '';
+
+  if (!trimmedCode || normalizedPhone.length < 10) {
+    res.status(400).json({ error: 'Child Key and registered 10-digit parent mobile number are required.' });
+    return;
+  }
+
+  const db = getDb();
+  const child = db
+    .prepare('SELECT id, child_code, full_name, parent_phone, centre_id FROM children WHERE upper(child_code) = upper(?) AND is_active = 1')
+    .get(trimmedCode) as
+    | { id: number; child_code: string; full_name: string; parent_phone: string; centre_id: number }
+    | undefined;
+
+  if (!child) {
+    res.status(404).json({
+      error: `No active child found with Child Key "${trimmedCode}". Please verify the key with your Anganwadi worker.`,
+    });
+    return;
+  }
+
+  const registeredPhone = child.parent_phone.replace(/\D/g, '').slice(-10);
+  if (registeredPhone !== normalizedPhone) {
+    res.status(403).json({
+      error: `The mobile number does not match the parent mobile registered for Child Key ${child.child_code}.`,
+    });
+    return;
+  }
+
+  db.prepare('INSERT OR IGNORE INTO parent_child_links (parent_user_id, child_id, relationship_type) VALUES (?, ?, ?)').run(
+    req.user!.id,
+    child.id,
+    relationship_type ? String(relationship_type).trim() : 'Parent / Guardian'
+  );
+  db.prepare('UPDATE users SET centre_id = COALESCE(centre_id, ?) WHERE id = ?').run(child.centre_id, req.user!.id);
+
+  recordAudit(req.user!, 'LINK_CHILD_BY_KEY', 'child', child.id, `Parent linked to ${child.child_code}`);
+  res.json({
+    child_id: child.id,
+    child_code: child.child_code,
+    child_name: child.full_name,
+    message: `Linked to ${child.full_name} (${child.child_code}).`,
+  });
+});
+
 router.post('/children', requireRole('admin', 'worker'), (req: AuthedRequest, res) => {
   const {
     full_name,

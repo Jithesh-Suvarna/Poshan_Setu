@@ -1,9 +1,9 @@
 import { useEffect, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
-import { Edit2, Plus, Search, Trash2 } from 'lucide-react';
+import { Check, Copy, Edit2, KeyRound, Plus, Search, Trash2 } from 'lucide-react';
 import { apiFetch } from '../../services/api';
 import { useAuth } from '../../context/AuthContext';
 import type { Centre, ChildProfile } from '../../types';
@@ -26,7 +26,8 @@ const childSchema = z.object({
 type ChildForm = z.infer<typeof childSchema>;
 
 export function ChildrenPage() {
-  const { user, notify } = useAuth();
+  const { user, notify, refreshUser } = useAuth();
+  const navigate = useNavigate();
   const isStaff = user?.role === 'admin' || user?.role === 'worker';
 
   const [children, setChildren] = useState<ChildProfile[]>([]);
@@ -42,6 +43,19 @@ export function ChildrenPage() {
   const [modalOpen, setModalOpen] = useState(false);
   const [editingChild, setEditingChild] = useState<ChildProfile | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<ChildProfile | null>(null);
+
+  const [recentlyCreated, setRecentlyCreated] = useState<{
+    id: number;
+    child_code: string;
+    full_name: string;
+  } | null>(null);
+  const [copiedKey, setCopiedKey] = useState(false);
+
+  const [linkKey, setLinkKey] = useState('');
+  const [linkPhone, setLinkPhone] = useState(user?.phone || '');
+  const [linkRelation, setLinkRelation] = useState('Mother');
+  const [linking, setLinking] = useState(false);
+  const [linkError, setLinkError] = useState('');
 
   const {
     register,
@@ -133,20 +147,62 @@ export function ChildrenPage() {
         });
         notify('Child profile updated.', 'success');
       } else {
-        await apiFetch('/api/children', {
+        const res = await apiFetch<{ child: ChildProfile }>('/api/children', {
           method: 'POST',
           body: JSON.stringify({
             ...data,
             centre_id: Number(data.centre_id),
           }),
         });
-        notify('Child registered successfully.', 'success');
+        setRecentlyCreated({
+          id: res.child.id,
+          child_code: res.child.child_code,
+          full_name: res.child.full_name,
+        });
+        setCopiedKey(false);
+        notify(`Child registered! Share Child Key ${res.child.child_code} with the parent.`, 'success');
       }
       setModalOpen(false);
       loadData();
     } catch (err) {
       notify(err instanceof Error ? err.message : 'Save failed.', 'error');
     }
+  };
+
+  const handleLinkByKey = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setLinkError('');
+    if (!linkKey.trim() || !linkPhone.trim()) {
+      setLinkError('Enter both the worker-issued Child Key and registered parent mobile number.');
+      return;
+    }
+    setLinking(true);
+    try {
+      const res = await apiFetch<{ child_id: number; child_code: string; child_name: string }>(
+        '/api/parent/link-child',
+        {
+          method: 'POST',
+          body: JSON.stringify({
+            child_code: linkKey.trim(),
+            parent_phone: linkPhone.trim(),
+            relationship_type: linkRelation,
+          }),
+        }
+      );
+      notify(`Linked to ${res.child_name} (${res.child_code}). Opening detailed analysis.`, 'success');
+      await refreshUser().catch(() => {});
+      navigate(`/app/children/${res.child_id}`);
+    } catch (err) {
+      setLinkError(err instanceof Error ? err.message : 'Unable to link child.');
+    } finally {
+      setLinking(false);
+    }
+  };
+
+  const handleCopyKey = (code: string) => {
+    navigator.clipboard?.writeText(code).catch(() => {});
+    setCopiedKey(true);
+    notify(`Copied Child Key ${code}`, 'info');
   };
 
   const handleDelete = async () => {
@@ -188,6 +244,114 @@ export function ChildrenPage() {
           </button>
         )}
       </div>
+
+      {/* Worker Newly Generated Child Key Banner */}
+      {isStaff && recentlyCreated && (
+        <div className="bg-[#F0F9FF] border border-[#38BDF8] rounded-xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+          <div className="space-y-1">
+            <p className="text-xs font-semibold text-[#0284C7]">Child Registered — Share Key with Parent</p>
+            <p className="text-sm text-[#0F172A]">
+              <span className="font-semibold">{recentlyCreated.full_name}</span> has been assigned Child Key{' '}
+              <span className="font-mono font-bold text-[#0284C7] bg-white border border-[#E0F2FE] px-2 py-0.5 rounded">
+                {recentlyCreated.child_code}
+              </span>
+            </p>
+          </div>
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={() => handleCopyKey(recentlyCreated.child_code)}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-[#0284C7] bg-white border border-[#E2E8F0] hover:border-[#38BDF8] rounded-lg"
+            >
+              {copiedKey ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
+              <span>{copiedKey ? 'Copied' : 'Copy Key'}</span>
+            </button>
+            <Link
+              to={`/app/children/${recentlyCreated.id}`}
+              className="px-3 py-1.5 text-xs font-semibold text-white bg-[#0284C7] hover:bg-[#0369A1] rounded-lg"
+            >
+              Open Detailed Analysis
+            </Link>
+            <button
+              type="button"
+              onClick={() => setRecentlyCreated(null)}
+              className="px-2.5 py-1.5 text-xs text-[#64748B] hover:text-[#0F172A]"
+            >
+              Dismiss
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* Parent Child Key Linking Form */}
+      {user?.role === 'parent' && (
+        <form
+          onSubmit={handleLinkByKey}
+          className="bg-white border border-[#E2E8F0] rounded-xl p-5 space-y-4"
+        >
+          <div className="flex items-start gap-3">
+            <div className="p-2 rounded-lg bg-[#E0F2FE] text-[#0284C7] shrink-0">
+              <KeyRound className="w-4 h-4" />
+            </div>
+            <div>
+              <h2 className="text-sm font-semibold text-[#0F172A]">
+                Enter Child Key to View Detailed Child Analysis
+              </h2>
+              <p className="text-xs text-[#64748B] mt-0.5">
+                Enter the unique Child Key issued by your Anganwadi worker (e.g. AWC-2026-001) and your registered parent mobile number.
+              </p>
+            </div>
+          </div>
+
+          {linkError && (
+            <div className="bg-red-50 border border-red-200 rounded-lg px-3.5 py-2.5 text-xs text-[#DC2626]" role="alert">
+              {linkError}
+            </div>
+          )}
+
+          <div className="grid grid-cols-1 sm:grid-cols-4 gap-3 items-end">
+            <div>
+              <label className="block text-xs font-medium text-[#64748B] mb-1">Child Key</label>
+              <input
+                type="text"
+                value={linkKey}
+                onChange={(e) => setLinkKey(e.target.value)}
+                placeholder="AWC-2026-001"
+                className="w-full px-3 py-2 text-sm font-mono uppercase border border-[#E2E8F0] rounded-lg focus:outline-none focus:border-[#0284C7]"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-medium text-[#64748B] mb-1">Registered Parent Mobile</label>
+              <input
+                type="text"
+                value={linkPhone}
+                onChange={(e) => setLinkPhone(e.target.value)}
+                placeholder="10-digit mobile"
+                className="w-full px-3 py-2 text-sm border border-[#E2E8F0] rounded-lg focus:outline-none focus:border-[#0284C7]"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-medium text-[#64748B] mb-1">Relationship</label>
+              <select
+                value={linkRelation}
+                onChange={(e) => setLinkRelation(e.target.value)}
+                className="w-full px-3 py-2 text-sm border border-[#E2E8F0] rounded-lg focus:outline-none focus:border-[#0284C7]"
+              >
+                <option value="Mother">Mother</option>
+                <option value="Father">Father</option>
+                <option value="Guardian">Guardian</option>
+              </select>
+            </div>
+            <button
+              type="submit"
+              disabled={linking}
+              className="px-4 py-2 text-sm font-semibold text-white bg-[#0284C7] hover:bg-[#0369A1] disabled:opacity-60 rounded-lg whitespace-nowrap"
+            >
+              {linking ? 'Verifying Key...' : 'View Detailed Analysis'}
+            </button>
+          </div>
+        </form>
+      )}
 
       {/* Search & Filter Bar */}
       <div className="bg-white border border-[#E2E8F0] rounded-xl p-4 flex flex-wrap items-center gap-3">
@@ -266,7 +430,7 @@ export function ChildrenPage() {
             <table className="w-full text-left text-sm">
               <thead className="bg-[#F0F9FF] text-xs text-[#64748B] border-b border-[#E2E8F0]">
                 <tr>
-                  <th className="px-4 py-3 font-semibold">Child ID</th>
+                  <th className="px-4 py-3 font-semibold">Child Key</th>
                   <th className="px-4 py-3 font-semibold">Name & Age</th>
                   <th className="px-4 py-3 font-semibold">Parent & Contact</th>
                   <th className="px-4 py-3 font-semibold">Centre</th>
@@ -315,7 +479,7 @@ export function ChildrenPage() {
                           to={`/app/children/${ch.id}`}
                           className="px-2.5 py-1 text-xs font-medium text-[#0284C7] bg-[#F0F9FF] border border-[#E0F2FE] rounded-md hover:bg-[#E0F2FE]"
                         >
-                          Profile
+                          Detailed Analysis
                         </Link>
                         <button
                           type="button"

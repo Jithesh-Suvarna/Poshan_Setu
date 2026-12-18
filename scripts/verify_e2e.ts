@@ -161,6 +161,102 @@ async function runTests() {
   });
   assert.equal(reportRes.status, 200);
 
+  console.log('5. Testing Child Key linking during parent registration & inside parent dashboard...');
+  const testEmail = `e2e_parent_${Date.now()}@example.com`;
+
+  // Invalid Child Key must be rejected cleanly
+  const badKeyReg = await fetch(`${BASE}/api/auth/register`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      full_name: 'E2E Parent',
+      email: testEmail,
+      phone: '9822100200',
+      password: 'Password@123',
+      child_code: 'AWC-9999-999',
+    }),
+  });
+  assert.equal(badKeyReg.status, 400, 'Invalid Child Key during registration must return 400');
+
+  // Mismatched phone for AWC-2026-003 must be rejected cleanly
+  const badPhoneReg = await fetch(`${BASE}/api/auth/register`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      full_name: 'E2E Parent',
+      email: testEmail,
+      phone: '9000000000',
+      password: 'Password@123',
+      child_code: 'AWC-2026-003',
+    }),
+  });
+  assert.equal(badPhoneReg.status, 400, 'Mismatched parent phone for Child Key must return 400');
+
+  // Valid Child Key AWC-2026-003 + matching phone 9822100200 succeeds and returns linked_child_id
+  const goodKeyReg = await fetch(`${BASE}/api/auth/register`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      full_name: 'E2E Parent',
+      email: testEmail,
+      phone: '9822100200',
+      password: 'Password@123',
+      child_code: 'awc-2026-003',
+      relationship_type: 'Mother',
+    }),
+  });
+  assert.equal(goodKeyReg.status, 201, 'Valid Child Key + matching phone registration must succeed');
+  const regBody = (await goodKeyReg.json()) as {
+    token: string;
+    user: { id: number; centre_id: number | null };
+    linked_child_id: number | null;
+    linked_child_code: string | null;
+  };
+  assert.equal(regBody.linked_child_code, 'AWC-2026-003');
+  assert.ok(regBody.linked_child_id && regBody.linked_child_id > 0, 'linked_child_id must be returned');
+  assert.ok(regBody.user.centre_id !== null, 'centre_id must be synced from linked child');
+
+  // Detailed child analysis endpoint must immediately work for newly registered parent
+  const detailRes = await fetch(`${BASE}/api/children/${regBody.linked_child_id}`, {
+    headers: { Authorization: `Bearer ${regBody.token}` },
+  });
+  assert.equal(detailRes.status, 200, 'Linked parent must immediately access detailed child analysis');
+  const detailBody = (await detailRes.json()) as {
+    child: { child_code: string };
+    nutrition_reference: { energy_kcal: number };
+    growth_records: unknown[];
+  };
+  assert.equal(detailBody.child.child_code, 'AWC-2026-003');
+  assert.ok(detailBody.nutrition_reference.energy_kcal > 0, 'Detailed analysis must include nutrition_reference');
+
+  // Logged-in parent linking another child via /api/parent/link-child
+  const wrongLinkRes = await fetch(`${BASE}/api/parent/link-child`, {
+    method: 'POST',
+    headers: {
+      Authorization: `Bearer ${regBody.token}`,
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify({ child_code: 'AWC-2026-004', parent_phone: '9000000000' }),
+  });
+  assert.equal(wrongLinkRes.status, 403, 'Wrong parent phone must be rejected when linking inside dashboard');
+
+  const rightLinkRes = await fetch(`${BASE}/api/parent/link-child`, {
+    method: 'POST',
+    headers: {
+      Authorization: `Bearer ${regBody.token}`,
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify({ child_code: 'AWC-2026-004', parent_phone: '9415112233', relationship_type: 'Guardian' }),
+  });
+  assert.equal(rightLinkRes.status, 200, 'Valid Child Key + phone in /api/parent/link-child must succeed');
+  const rightLinkBody = (await rightLinkRes.json()) as { child_id: number; child_code: string };
+  assert.equal(rightLinkBody.child_code, 'AWC-2026-004');
+
+  // Clean up test parent & links
+  db.prepare('DELETE FROM parent_child_links WHERE parent_user_id IN (SELECT id FROM users WHERE email LIKE ?)').run('e2e_parent_%@example.com');
+  db.prepare('DELETE FROM audit_logs WHERE user_id IN (SELECT id FROM users WHERE email LIKE ?)').run('e2e_parent_%@example.com');
+  db.prepare('DELETE FROM users WHERE email LIKE ?').run('e2e_parent_%@example.com');
+
   console.log('ALL END-TO-END VERIFICATION CHECKS PASSED!');
 }
 

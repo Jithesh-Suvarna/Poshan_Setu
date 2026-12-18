@@ -9,7 +9,7 @@ import {
   XAxis,
   YAxis,
 } from 'recharts';
-import { ArrowLeft } from 'lucide-react';
+import { ArrowLeft, Check, Copy, KeyRound } from 'lucide-react';
 import { apiFetch } from '../../services/api';
 import { useAuth } from '../../context/AuthContext';
 import type {
@@ -54,6 +54,7 @@ export function ChildProfilePage() {
   const { notify } = useAuth();
   const [detail, setDetail] = useState<ChildDetailResponse | null>(null);
   const [loading, setLoading] = useState(true);
+  const [copiedKey, setCopiedKey] = useState(false);
 
   useEffect(() => {
     setLoading(true);
@@ -75,8 +76,31 @@ export function ChildProfilePage() {
     );
   }
 
-  const { child, growth_records, nutrition_assessments, meal_plans, meal_distributions, follow_ups } = detail;
+  const {
+    child,
+    nutrition_reference,
+    growth_records,
+    nutrition_assessments,
+    meal_plans,
+    meal_distributions,
+    follow_ups,
+  } = detail;
   const latest = growth_records[growth_records.length - 1];
+
+  const parseJsonList = (raw: string): string[] => {
+    try {
+      const parsed = JSON.parse(raw || '[]');
+      return Array.isArray(parsed) ? parsed.map(String) : [];
+    } catch {
+      return [];
+    }
+  };
+
+  const handleCopyKey = () => {
+    navigator.clipboard?.writeText(child.child_code).catch(() => {});
+    setCopiedKey(true);
+    notify(`Copied Child Key ${child.child_code}`, 'info');
+  };
 
   return (
     <div className="space-y-6">
@@ -85,9 +109,19 @@ export function ChildProfilePage() {
           <Link to="/app/children" className="inline-flex items-center gap-1.5 text-xs font-medium text-[#0284C7] hover:underline">
             <ArrowLeft className="w-3.5 h-3.5" /> Back to Children
           </Link>
-          <h1 className="text-2xl font-bold text-[#0F172A]">
-            {child.full_name} <span className="text-base font-mono text-[#64748B]">({child.child_code})</span>
-          </h1>
+          <div className="flex flex-wrap items-center gap-3">
+            <h1 className="text-2xl font-bold text-[#0F172A]">{child.full_name}</h1>
+            <button
+              type="button"
+              onClick={handleCopyKey}
+              title="Copy Child Key"
+              className="inline-flex items-center gap-1.5 px-2.5 py-1 text-xs font-mono font-semibold text-[#0284C7] bg-[#F0F9FF] border border-[#E0F2FE] hover:border-[#38BDF8] rounded-md"
+            >
+              <KeyRound className="w-3.5 h-3.5" />
+              <span>{child.child_code}</span>
+              {copiedKey ? <Check className="w-3 h-3" /> : <Copy className="w-3 h-3" />}
+            </button>
+          </div>
           <p className="text-xs text-[#64748B] tabular-nums">
             {child.gender === 'male' ? 'Boy' : 'Girl'} · DOB: {child.date_of_birth} · Age: {child.age_months} months ·{' '}
             {child.centre_name}
@@ -114,10 +148,11 @@ export function ChildProfilePage() {
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
         <div className="bg-white border border-[#E2E8F0] rounded-xl p-5 space-y-2 text-sm">
           <h2 className="font-semibold text-[#0F172A] border-b border-[#E2E8F0] pb-2">Personal & Parent Details</h2>
+          <p><span className="text-[#64748B]">Child Key:</span> <span className="font-mono font-semibold text-[#0284C7]">{child.child_code}</span></p>
           <p><span className="text-[#64748B]">Parent:</span> {child.parent_name}</p>
           <p className="tabular-nums"><span className="text-[#64748B]">Phone:</span> {child.parent_phone}</p>
           <p><span className="text-[#64748B]">Address:</span> {child.village_address}</p>
-          <p><span className="text-[#64748B]">Dietary Preference:</span> {child.dietary_preference}</p>
+          <p><span className="text-[#64748B]">Dietary Preference:</span> {child.dietary_preference.replace('_', ' ')}</p>
           <p>
             <span className="text-[#64748B]">Allergies:</span>{' '}
             {child.allergies.length > 0 ? child.allergies.join(', ') : 'None recorded'}
@@ -126,34 +161,94 @@ export function ChildProfilePage() {
         </div>
 
         <div className="lg:col-span-2 bg-white border border-[#E2E8F0] rounded-xl p-5 space-y-4">
-          <h2 className="font-semibold text-[#0F172A] border-b border-[#E2E8F0] pb-2">Latest Growth Screening</h2>
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#E2E8F0] pb-2">
+            <h2 className="font-semibold text-[#0F172A]">Detailed WHO Growth Screening Analysis</h2>
+            {latest && (
+              <span className="text-xs text-[#64748B] tabular-nums">
+                Measured {latest.measurement_date} · {latest.measurement_method.replace('_', ' ')}
+              </span>
+            )}
+          </div>
           {latest ? (
             <>
-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-4 text-center bg-[#F0F9FF] rounded-lg p-3">
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-center bg-[#F0F9FF] rounded-lg p-3">
                 <div>
                   <p className="text-lg font-bold text-[#0F172A] tabular-nums">{latest.weight_kg} kg</p>
-                  <p className="text-xs text-[#64748B]">WFA Z: {latest.wfa_zscore ?? 'N/A'}</p>
+                  <p className="text-xs text-[#0284C7] font-medium tabular-nums">WFA Z: {latest.wfa_zscore ?? 'N/A'}</p>
+                  <p className="text-[11px] text-[#64748B] mt-0.5">{latest.wfa_status}</p>
                 </div>
                 <div>
                   <p className="text-lg font-bold text-[#0F172A] tabular-nums">{latest.height_cm} cm</p>
-                  <p className="text-xs text-[#64748B]">HFA Z: {latest.hfa_zscore ?? 'N/A'}</p>
+                  <p className="text-xs text-[#0284C7] font-medium tabular-nums">HFA Z: {latest.hfa_zscore ?? 'N/A'}</p>
+                  <p className="text-[11px] text-[#64748B] mt-0.5">{latest.hfa_status}</p>
                 </div>
                 <div>
                   <p className="text-lg font-bold text-[#0F172A] tabular-nums">{latest.wfh_zscore ?? 'N/A'}</p>
-                  <p className="text-xs text-[#64748B]">WFH Z-Score</p>
+                  <p className="text-xs text-[#0284C7] font-medium">WFH Z-Score</p>
+                  <p className="text-[11px] text-[#64748B] mt-0.5">{latest.wfh_status}</p>
                 </div>
                 <div>
                   <p className="text-lg font-bold text-[#0F172A] tabular-nums">{latest.bmi ?? 'N/A'}</p>
-                  <p className="text-xs text-[#64748B]">BMI ({latest.measurement_date})</p>
+                  <p className="text-xs text-[#0284C7] font-medium tabular-nums">
+                    BMI {latest.bmi_zscore !== null ? `(Z: ${latest.bmi_zscore})` : ''}
+                  </p>
+                  <p className="text-[11px] text-[#64748B] mt-0.5">
+                    {latest.requires_follow_up ? 'Follow-up flagged' : 'Routine monitoring'}
+                  </p>
                 </div>
               </div>
-              <p className="text-xs text-[#64748B] leading-relaxed">{latest.screening_summary}</p>
+              <p className="text-xs text-[#0F172A] leading-relaxed">{latest.screening_summary}</p>
+              <p className="text-[11px] text-[#64748B]">{latest.reference_standard_note}</p>
             </>
           ) : (
             <p className="text-sm text-[#64748B]">No growth measurements recorded yet.</p>
           )}
         </div>
       </div>
+
+      {/* Age-Specific Daily Nutrition Reference */}
+      {nutrition_reference && (
+        <div className="bg-white border border-[#E2E8F0] rounded-xl p-5 space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#E2E8F0] pb-2">
+            <h2 className="text-sm font-semibold text-[#0F172A]">
+              Daily Nutrition Reference & Feeding Guidance ({nutrition_reference.age_bracket})
+            </h2>
+            <span className="text-xs text-[#64748B]">ICMR-NIN / WHO IYCF General Reference</span>
+          </div>
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-center">
+            <div className="bg-[#F0F9FF] rounded-lg p-3">
+              <p className="text-lg font-bold text-[#0284C7] tabular-nums">{nutrition_reference.energy_kcal} kcal</p>
+              <p className="text-[11px] text-[#64748B]">Daily Energy Target</p>
+            </div>
+            <div className="bg-[#F0F9FF] rounded-lg p-3">
+              <p className="text-lg font-bold text-[#0284C7] tabular-nums">{nutrition_reference.protein_g} g</p>
+              <p className="text-[11px] text-[#64748B]">Daily Protein Target</p>
+            </div>
+            <div className="bg-[#F0F9FF] rounded-lg p-3">
+              <p className="text-lg font-bold text-[#0284C7] tabular-nums">{nutrition_reference.calcium_mg} mg</p>
+              <p className="text-[11px] text-[#64748B]">Daily Calcium Target</p>
+            </div>
+            <div className="bg-[#F0F9FF] rounded-lg p-3">
+              <p className="text-lg font-bold text-[#0284C7] tabular-nums">{nutrition_reference.iron_mg} mg</p>
+              <p className="text-[11px] text-[#64748B]">Daily Iron Target</p>
+            </div>
+          </div>
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4 text-xs">
+            <div>
+              <p className="font-semibold text-[#0F172A] mb-1">Age-Appropriate Texture & Meal Frequency</p>
+              <p className="text-[#64748B] leading-relaxed">{nutrition_reference.texture_guidance}</p>
+            </div>
+            <div>
+              <p className="font-semibold text-[#0F172A] mb-1">Key Feeding & Safety Guidance</p>
+              <ul className="list-disc pl-4 text-[#64748B] space-y-1">
+                {nutrition_reference.safety_rules.map((rule, idx) => (
+                  <li key={idx}>{rule}</li>
+                ))}
+              </ul>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Growth Trend Chart */}
       {growth_records.length > 0 && (
@@ -220,13 +315,41 @@ export function ChildProfilePage() {
             <p className="text-sm text-[#64748B]">No assessments or follow-ups recorded.</p>
           ) : (
             <div className="space-y-3 text-xs">
-              {nutrition_assessments.map((na) => (
-                <div key={na.id} className="bg-[#F0F9FF] rounded-lg p-3 space-y-1">
-                  <p className="font-semibold text-[#0F172A] tabular-nums">Assessment · {na.assessment_date}</p>
-                  <p className="text-[#64748B]">{na.dietary_notes || 'No notes'}</p>
-                  <p className="text-[#0F172A]">{na.follow_up_suggestions}</p>
-                </div>
-              ))}
+              {nutrition_assessments.map((na) => {
+                const gaps = parseJsonList(na.potential_gaps);
+                const recGroups = parseJsonList(na.recommended_food_groups);
+                return (
+                  <div key={na.id} className="bg-[#F0F9FF] rounded-lg p-3.5 space-y-2">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <p className="font-semibold text-[#0F172A] tabular-nums">Assessment · {na.assessment_date}</p>
+                      {(na.estimated_calories_kcal !== null || na.estimated_protein_g !== null) && (
+                        <span className="text-[11px] text-[#0284C7] font-medium tabular-nums">
+                          {na.estimated_calories_kcal ?? '—'} kcal · {na.estimated_protein_g ?? '—'}g protein
+                        </span>
+                      )}
+                    </div>
+                    {na.dietary_notes && <p className="text-[#64748B]">{na.dietary_notes}</p>}
+                    {gaps.length > 0 && (
+                      <div>
+                        <p className="font-medium text-[#0F172A]">Potential Dietary Gaps:</p>
+                        <ul className="list-disc pl-4 text-[#64748B] space-y-0.5 mt-0.5">
+                          {gaps.map((g, i) => (
+                            <li key={i}>{g}</li>
+                          ))}
+                        </ul>
+                      </div>
+                    )}
+                    {recGroups.length > 0 && (
+                      <div>
+                        <p className="font-medium text-[#0F172A]">Recommended Indian Food Groups:</p>
+                        <p className="text-[#64748B] mt-0.5">{recGroups.join(' · ')}</p>
+                      </div>
+                    )}
+                    <p className="text-[#0F172A] font-medium">{na.follow_up_suggestions}</p>
+                    {na.data_basis_note && <p className="text-[11px] text-[#64748B]">{na.data_basis_note}</p>}
+                  </div>
+                );
+              })}
               {follow_ups.map((fu) => (
                 <div key={fu.id} className="border border-[#E2E8F0] rounded-lg p-3 space-y-1">
                   <p className="font-semibold text-[#0F172A]">

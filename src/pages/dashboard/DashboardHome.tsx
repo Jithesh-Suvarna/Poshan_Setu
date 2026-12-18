@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import {
   Bar,
   BarChart,
@@ -14,7 +14,7 @@ import {
   XAxis,
   YAxis,
 } from 'recharts';
-import { Activity, AlertCircle, Baby, Bell, CheckCircle2, Utensils } from 'lucide-react';
+import { Activity, AlertCircle, Baby, Bell, CheckCircle2, KeyRound, Utensils } from 'lucide-react';
 import { apiFetch } from '../../services/api';
 import { useAuth } from '../../context/AuthContext';
 import { LoadingRows, ScreeningBanner } from '../../components/UiPrimitives';
@@ -95,9 +95,14 @@ interface ParentDashboardData {
 const PIE_COLORS = ['#0284C7', '#D97706', '#94A3B8'];
 
 export function DashboardHome() {
-  const { user, notify } = useAuth();
+  const { user, notify, refreshUser } = useAuth();
+  const navigate = useNavigate();
   const [data, setData] = useState<WorkerDashboardData | ParentDashboardData | null>(null);
   const [loading, setLoading] = useState(true);
+  const [childKeyInput, setChildKeyInput] = useState('');
+  const [parentPhoneInput, setParentPhoneInput] = useState(user?.phone || '');
+  const [linkingChild, setLinkingChild] = useState(false);
+  const [linkError, setLinkError] = useState('');
 
   const loadSummary = () => {
     setLoading(true);
@@ -116,6 +121,35 @@ export function DashboardHome() {
     return <LoadingRows rows={5} />;
   }
 
+  const handleParentLinkChild = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setLinkError('');
+    if (!childKeyInput.trim() || !parentPhoneInput.trim()) {
+      setLinkError('Enter the Child Key given by your worker and your registered mobile number.');
+      return;
+    }
+    setLinkingChild(true);
+    try {
+      const res = await apiFetch<{ child_id: number; child_code: string; child_name: string }>(
+        '/api/parent/link-child',
+        {
+          method: 'POST',
+          body: JSON.stringify({
+            child_code: childKeyInput.trim(),
+            parent_phone: parentPhoneInput.trim(),
+          }),
+        }
+      );
+      notify(`Linked to ${res.child_name} (${res.child_code}). Opening detailed analysis.`, 'success');
+      await refreshUser().catch(() => {});
+      navigate(`/app/children/${res.child_id}`);
+    } catch (err) {
+      setLinkError(err instanceof Error ? err.message : 'Unable to link child.');
+    } finally {
+      setLinkingChild(false);
+    }
+  };
+
   if (data.role === 'parent') {
     return (
       <div className="space-y-6">
@@ -123,7 +157,7 @@ export function DashboardHome() {
           <div>
             <h1 className="text-2xl font-bold text-[#0F172A]">Welcome, {user?.full_name}</h1>
             <p className="text-sm text-[#64748B]">
-              View growth updates, daily Indian meal plans, and reminders for your linked children.
+              View detailed growth analysis, daily Indian meal plans, and reminders for your linked children.
             </p>
           </div>
           <Link
@@ -137,11 +171,66 @@ export function DashboardHome() {
 
         <ScreeningBanner />
 
+        <form
+          onSubmit={handleParentLinkChild}
+          className="bg-white border border-[#E2E8F0] rounded-xl p-5 space-y-3"
+        >
+          <div className="flex items-start gap-3">
+            <div className="p-2 rounded-lg bg-[#E0F2FE] text-[#0284C7] shrink-0">
+              <KeyRound className="w-4 h-4" />
+            </div>
+            <div>
+              <h2 className="text-sm font-semibold text-[#0F172A]">
+                Link Child with Worker Key (e.g. AWC-2026-001)
+              </h2>
+              <p className="text-xs text-[#64748B]">
+                Enter the Child Key given by your Anganwadi worker and your registered parent mobile to open your child’s detailed analysis.
+              </p>
+            </div>
+          </div>
+
+          {linkError && (
+            <div className="bg-red-50 border border-red-200 rounded-lg px-3.5 py-2 text-xs text-[#DC2626]" role="alert">
+              {linkError}
+            </div>
+          )}
+
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 items-end">
+            <div>
+              <label className="block text-xs font-medium text-[#64748B] mb-1">Child Key</label>
+              <input
+                type="text"
+                value={childKeyInput}
+                onChange={(e) => setChildKeyInput(e.target.value)}
+                placeholder="AWC-2026-001"
+                className="w-full px-3 py-2 text-sm font-mono uppercase border border-[#E2E8F0] rounded-lg focus:outline-none focus:border-[#0284C7]"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-medium text-[#64748B] mb-1">Registered Parent Mobile</label>
+              <input
+                type="text"
+                value={parentPhoneInput}
+                onChange={(e) => setParentPhoneInput(e.target.value)}
+                placeholder="10-digit mobile"
+                className="w-full px-3 py-2 text-sm border border-[#E2E8F0] rounded-lg focus:outline-none focus:border-[#0284C7]"
+              />
+            </div>
+            <button
+              type="submit"
+              disabled={linkingChild}
+              className="px-4 py-2 text-sm font-semibold text-white bg-[#0284C7] hover:bg-[#0369A1] disabled:opacity-60 rounded-lg whitespace-nowrap"
+            >
+              {linkingChild ? 'Linking...' : 'Link & Open Analysis'}
+            </button>
+          </div>
+        </form>
+
         {data.linked_children.length === 0 ? (
           <div className="bg-white border border-[#E2E8F0] rounded-xl p-8 text-center space-y-2">
             <h2 className="text-base font-semibold text-[#0F172A]">No Children Linked Yet</h2>
             <p className="text-sm text-[#64748B] max-w-md mx-auto">
-              Ask your Anganwadi Worker or Centre Administrator to link your child’s ID to your parent account.
+              Use the Child Key provided by your Anganwadi worker above to link your child and view their detailed growth and nutrition analysis.
             </p>
           </div>
         ) : (
@@ -151,7 +240,7 @@ export function DashboardHome() {
                 <div className="flex items-start justify-between gap-3 border-b border-[#E2E8F0] pb-3">
                   <div>
                     <p className="text-xs text-[#64748B] tabular-nums">
-                      {ch.child_code} · {ch.age_months} months · {ch.centre_name}
+                      <span className="font-mono font-semibold text-[#0284C7]">{ch.child_code}</span> · {ch.age_months} months · {ch.centre_name}
                     </p>
                     <h2 className="text-lg font-bold text-[#0F172A] mt-0.5">{ch.full_name}</h2>
                   </div>
@@ -159,7 +248,7 @@ export function DashboardHome() {
                     to={`/app/children/${ch.id}`}
                     className="text-xs font-semibold text-[#0284C7] hover:underline whitespace-nowrap"
                   >
-                    Open Profile
+                    Detailed Analysis
                   </Link>
                 </div>
 
@@ -195,16 +284,22 @@ export function DashboardHome() {
 
                 <div className="flex flex-wrap items-center gap-3 pt-2 border-t border-[#E2E8F0]">
                   <Link
-                    to="/app/growth"
+                    to={`/app/children/${ch.id}`}
                     className="px-3.5 py-2 text-xs font-semibold text-white bg-[#0284C7] hover:bg-[#0369A1] rounded-lg"
                   >
-                    View Growth Chart
+                    Detailed Child Analysis
+                  </Link>
+                  <Link
+                    to="/app/growth"
+                    className="px-3.5 py-2 text-xs font-medium text-[#0F172A] bg-white border border-[#E2E8F0] hover:border-[#38BDF8] rounded-lg"
+                  >
+                    Growth Chart
                   </Link>
                   <Link
                     to="/app/meal-planner"
                     className="px-3.5 py-2 text-xs font-medium text-[#0F172A] bg-white border border-[#E2E8F0] hover:border-[#38BDF8] rounded-lg"
                   >
-                    View Meal Plans
+                    Meal Plans
                   </Link>
                 </div>
               </div>

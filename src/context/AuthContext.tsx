@@ -19,7 +19,7 @@ interface AuthContextValue {
     password: string;
     child_code?: string;
     relationship_type?: string;
-  }) => Promise<{ user: User; linked_child_code: string | null }>;
+  }) => Promise<{ user: User; linked_child_code: string | null; linked_child_id: number | null }>;
   logout: () => void;
   refreshUser: () => Promise<void>;
   toasts: ToastMessage[];
@@ -67,16 +67,22 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       child_code?: string;
       relationship_type?: string;
     }) => {
-      const res = await apiFetch<{ token: string; user: User; linked_child_code: string | null }>(
-        '/api/auth/register',
-        {
-          method: 'POST',
-          body: JSON.stringify(payload),
-        }
-      );
+      const res = await apiFetch<{
+        token: string;
+        user: User;
+        linked_child_id: number | null;
+        linked_child_code: string | null;
+      }>('/api/auth/register', {
+        method: 'POST',
+        body: JSON.stringify(payload),
+      });
       setAuthToken(res.token);
       setUser(res.user);
-      return { user: res.user, linked_child_code: res.linked_child_code };
+      return {
+        user: res.user,
+        linked_child_id: res.linked_child_id ?? null,
+        linked_child_code: res.linked_child_code ?? null,
+      };
     },
     []
   );

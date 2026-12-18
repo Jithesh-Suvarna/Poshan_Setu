@@ -82,35 +82,70 @@ router.post('/register', (req, res) => {
     return;
   }
 
+  const trimmedChildCode = child_code ? String(child_code).trim() : '';
+  const normalizedPhone = phone ? String(phone).replace(/\D/g, '').slice(-10) : '';
+  let matchedChild:
+    | { id: number; child_code: string; full_name: string; parent_phone: string; centre_id: number }
+    | undefined;
+
+  if (trimmedChildCode) {
+    if (normalizedPhone.length < 10) {
+      res.status(400).json({
+        error: 'Enter the 10-digit parent mobile number registered with this Child Key.',
+      });
+      return;
+    }
+
+    matchedChild = db
+      .prepare('SELECT id, child_code, full_name, parent_phone, centre_id FROM children WHERE upper(child_code) = upper(?) AND is_active = 1')
+      .get(trimmedChildCode) as
+      | { id: number; child_code: string; full_name: string; parent_phone: string; centre_id: number }
+      | undefined;
+
+    if (!matchedChild) {
+      res.status(400).json({
+        error: `No active child found with Child Key "${trimmedChildCode}". Please confirm the key with your Anganwadi worker.`,
+      });
+      return;
+    }
+
+    const registeredPhone = matchedChild.parent_phone.replace(/\D/g, '').slice(-10);
+    if (registeredPhone !== normalizedPhone) {
+      res.status(400).json({
+        error: `The mobile number does not match the parent mobile registered for Child Key ${matchedChild.child_code}.`,
+      });
+      return;
+    }
+  }
+
   // Public self-registration creates Parent / Guardian accounts only (workers/admins are provisioned by Admin)
   const passwordHash = hashPassword(password);
+  const assignedCentreId = matchedChild ? matchedChild.centre_id : null;
   const info = db
     .prepare(
       `INSERT INTO users (full_name, email, phone, password_hash, role, centre_id)
-       VALUES (?, ?, ?, ?, 'parent', NULL)`
+       VALUES (?, ?, ?, ?, 'parent', ?)`
     )
-    .run(String(full_name).trim(), String(email).trim().toLowerCase(), phone ? String(phone).trim() : null, passwordHash);
+    .run(
+      String(full_name).trim(),
+      String(email).trim().toLowerCase(),
+      phone ? String(phone).trim() : null,
+      passwordHash,
+      assignedCentreId
+    );
 
   const userId = Number(info.lastInsertRowid);
   let linkedChildCode: string | null = null;
+  let linkedChildId: number | null = null;
 
-  // Optional child linking during registration when valid child_code and matching parent_phone are supplied
-  if (child_code && phone) {
-    const child = db
-      .prepare('SELECT id, child_code, parent_phone, centre_id FROM children WHERE upper(child_code) = upper(?) AND is_active = 1')
-      .get(String(child_code).trim()) as
-      | { id: number; child_code: string; parent_phone: string; centre_id: number }
-      | undefined;
-
-    if (child && child.parent_phone.replace(/\D/g, '').slice(-10) === String(phone).replace(/\D/g, '').slice(-10)) {
-      db.prepare('INSERT OR IGNORE INTO parent_child_links (parent_user_id, child_id, relationship_type) VALUES (?, ?, ?)').run(
-        userId,
-        child.id,
-        relationship_type ? String(relationship_type).trim() : 'Parent / Guardian'
-      );
-      db.prepare('UPDATE users SET centre_id = ? WHERE id = ?').run(child.centre_id, userId);
-      linkedChildCode = child.child_code;
-    }
+  if (matchedChild) {
+    db.prepare('INSERT OR IGNORE INTO parent_child_links (parent_user_id, child_id, relationship_type) VALUES (?, ?, ?)').run(
+      userId,
+      matchedChild.id,
+      relationship_type ? String(relationship_type).trim() : 'Parent / Guardian'
+    );
+    linkedChildCode = matchedChild.child_code;
+    linkedChildId = matchedChild.id;
   }
 
   const authUser = {
@@ -118,14 +153,18 @@ router.post('/register', (req, res) => {
     email: String(email).trim().toLowerCase(),
     full_name: String(full_name).trim(),
     role: 'parent' as const,
-    centre_id: null,
+    centre_id: assignedCentreId,
   };
   const token = signToken(authUser);
   recordAudit(authUser, 'REGISTER', 'user', userId, linkedChildCode ? `Linked to ${linkedChildCode}` : 'Parent registered');
 
   res.status(201).json({
     token,
-    user: authUser,
+    user: {
+      ...authUser,
+      phone: phone ? String(phone).trim() : null,
+    },
+    linked_child_id: linkedChildId,
     linked_child_code: linkedChildCode,
   });
 });

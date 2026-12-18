@@ -50,11 +50,15 @@ export function RegisterPage() {
       });
       notify(
         res.linked_child_code
-          ? `Account created and linked to ${res.linked_child_code}`
-          : 'Parent account created. Ask your Anganwadi worker to link your child.',
+          ? `Account created and linked to ${res.linked_child_code}. Opening detailed child analysis.`
+          : 'Parent account created. You can enter your worker-issued Child Key anytime in your dashboard.',
         'success'
       );
-      navigate('/app/dashboard');
+      if (res.linked_child_id) {
+        navigate(`/app/children/${res.linked_child_id}`);
+      } else {
+        navigate('/app/dashboard');
+      }
     } catch (err) {
       setServerError(err instanceof Error ? err.message : 'Registration failed.');
     }
@@ -134,16 +138,21 @@ export function RegisterPage() {
           </div>
 
           <div className="bg-[#F0F9FF] border border-[#E0F2FE] rounded-lg p-4 space-y-3">
-            <p className="text-xs font-medium text-[#0F172A]">
-              Optional: Link Child Immediately (Requires matching registered parent phone)
-            </p>
+            <div className="space-y-1">
+              <p className="text-xs font-semibold text-[#0F172A]">
+                Link Child Using Worker Key (Optional)
+              </p>
+              <p className="text-[11px] text-[#64748B]">
+                Enter the Child Key given by your Anganwadi worker (e.g. AWC-2026-001) with your matching registered parent mobile number to view your child’s detailed analysis immediately.
+              </p>
+            </div>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div>
-                <label className="block text-xs text-[#64748B] mb-1">Child ID (e.g. AWC-2026-001)</label>
+                <label className="block text-xs text-[#64748B] mb-1">Child Key (e.g. AWC-2026-001)</label>
                 <input
                   {...register('child_code')}
-                  className="w-full px-3 py-2 text-sm bg-white border border-[#E2E8F0] rounded-lg focus:outline-none focus:border-[#0284C7]"
-                  placeholder="AWC-2026-..."
+                  className="w-full px-3 py-2 text-sm font-mono uppercase bg-white border border-[#E2E8F0] rounded-lg focus:outline-none focus:border-[#0284C7]"
+                  placeholder="AWC-2026-001"
                 />
               </div>
               <div>
